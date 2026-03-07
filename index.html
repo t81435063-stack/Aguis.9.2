@@ -50,8 +50,8 @@ html,body{height:100%;background:var(--bg);color:var(--tx);font-family:system-ui
 .sysmsg{text-align:center;font-size:.56rem;color:var(--dim);padding:3px 0}
 /* MAP */
 #mapW{flex:1;display:flex;flex-direction:column;min-height:0}
-#mapInner{flex:1;position:relative;min-height:0;overflow:hidden}
-#leafMap{position:absolute;inset:0;z-index:1}
+#mapInner{flex:1;position:relative;min-height:0;overflow:hidden;touch-action:none}
+#leafMap{position:absolute;inset:0;z-index:1;touch-action:none}
 .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.62) contrast(1.15) saturate(.75)}
 .leaflet-container{background:#020c14}
 #rc{position:absolute;inset:0;pointer-events:none;z-index:500}
@@ -203,7 +203,7 @@ footer{flex-shrink:0;text-align:center;font-size:.42rem;color:var(--brd);padding
   <div id="mapW">
     <div id="mapInner">
       <div id="leafMap"></div>
-      <canvas id="rc"></canvas>
+      <canvas id="rc" style="touch-action:none"></canvas>
       <div id="mleg">
         <div style="color:var(--c1);font-size:.5rem;margin-bottom:2px">RADAR</div>
         <div class="lrow"><div class="ldot" style="background:var(--c1)"></div>أنت</div>
@@ -219,7 +219,7 @@ footer{flex-shrink:0;text-align:center;font-size:.42rem;color:var(--brd);padding
         <button id="B_add" title="علامة">＋</button>
         <button id="B_bt" title="BT">📶</button>
         <button id="B_layers" title="طبقات">🗺️</button>
-        <button id="B_cache" title="حفظ">💾</button>
+        <button id="B_cache" title="حفظ الخريطة offline" style="background:rgba(0,255,136,.08);border-color:var(--c2);color:var(--c2)">💾</button>
       </div>
       <!-- BT Panel -->
       <div id="btPanel">
@@ -622,7 +622,8 @@ var LAYERS = [
 var curLayer=0, tileLayer=null;
 
 function initMap(){
-  lmap = L.map('leafMap',{zoomControl:true,attributionControl:false});
+  if(typeof L === 'undefined'){ document.getElementById('leafMap').innerHTML='<div style="display:flex;align-items:center;justify-content:center;height:100%;flex-direction:column;gap:8px;color:var(--dim)"><div style="font-size:2rem">🗺️</div><div style="font-size:.65rem">الخريطة تحتاج إنترنت أول مرة</div><div style="font-size:.58rem">بعدها تعمل offline</div><button class="btn bc sm" onclick="location.reload()">🔄 إعادة تحميل</button></div>'; return; }
+  lmap = L.map('leafMap',{zoomControl:true,attributionControl:false,tap:true,tapTolerance:15,touchZoom:true,bounceAtZoomLimits:false,maxZoom:19});
   tileLayer = L.tileLayer(LAYERS[0][1],{maxZoom:19}).addTo(lmap);
   lmap.setView([24.7,46.7],5);
   rcResize();
@@ -1748,8 +1749,13 @@ setInterval(function(){
 /* ══════════════════════════════════════
    SERVICE WORKER
 ══════════════════════════════════════ */
+/* OFFLINE DETECTOR */
+window.addEventListener('online',  function(){ document.getElementById('hTxt').style.color=''; });
+window.addEventListener('offline', function(){ document.getElementById('hTxt').style.color='var(--c5)'; document.getElementById('hTxt').textContent='offline'; });
+if(!navigator.onLine) { document.getElementById('hTxt').textContent='offline'; }
+
 if(navigator.serviceWorker){
-  var swCode='self.addEventListener("install",e=>{self.skipWaiting();});self.addEventListener("fetch",e=>{if(e.request.url.includes("tile.openstreetmap")||e.request.url.includes("cartocdn")){e.respondWith(caches.open("aegis-v22").then(c=>c.match(e.request).then(r=>r||(fetch(e.request).then(res=>{c.put(e.request,res.clone());return res;}))));}});self.addEventListener("message",e=>{if(e.data&&e.data.t==="cache"){caches.open("aegis-v22").then(c=>{e.data.urls.forEach(u=>fetch(u,{mode:"no-cors"}).then(r=>c.put(u,r)).catch(()=>{}));});}});';
+  var swCode='const CACHE="aegis-v22";const CDN_URLS=["https://unpkg.com/leaflet@1.9.4/dist/leaflet.js","https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"];self.addEventListener("install",e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CDN_URLS.map(u=>fetch(u).then(r=>c.put(u,r)).catch(()=>{})))));});self.addEventListener("fetch",e=>{const u=e.request.url;if(u.includes("tile.openstreetmap")||u.includes("cartocdn")||u.includes("unpkg.com")){e.respondWith(caches.open(CACHE).then(c=>c.match(e.request).then(r=>r||(fetch(e.request).then(res=>{if(res.ok||res.type==="opaque")c.put(e.request,res.clone());return res;}).catch(()=>c.match(e.request))))));return;}});self.addEventListener("message",e=>{if(e.data&&e.data.t==="cache"){caches.open(CACHE).then(c=>{e.data.urls.forEach(u=>fetch(u,{mode:"no-cors"}).then(r=>c.put(u,r)).catch(()=>{}));});}});';
   var blob=new Blob([swCode],{type:'application/javascript'});
   var swUrl=URL.createObjectURL(blob);
   navigator.serviceWorker.register(swUrl).catch(function(){});
